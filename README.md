@@ -178,7 +178,7 @@ To always record traces (e.g. for a demo), add `--trace on` to the command.
 
 `https://<owner>.github.io/<repo>/`: the dashboard, with the trend kept across runs.
 
-It publishes even when tests fail, then marks the run as failed. One-time setup by a repo admin: **Settings → Pages → Build and deployment → Source: GitHub Actions**. Until then the workflow fails.
+It publishes even when tests fail, then marks the run as failed. One-time setup by a repo admin: **Settings → Pages → Build and deployment → Source: GitHub Actions**. Until then the tests still run and decide the result, but publishing is skipped with a warning; get the dashboard from the run's `full-report` artifact.
 
 What is and isn't published:
 

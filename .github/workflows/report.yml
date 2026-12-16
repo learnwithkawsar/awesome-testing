@@ -5,6 +5,7 @@ name: Test Report Dashboard
 # Traces, videos, screenshots and the Playwright HTML report are NOT published; download them
 # from the run's `full-report` artifact.
 # One-time setup: Settings -> Pages -> Build and deployment -> Source: "GitHub Actions".
+# Until that is done the tests still run and decide the result; only publishing is skipped.
 on:
   push:
     branches: [main]
@@ -27,7 +28,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     outputs:
-      tests: ${{ steps.tests.outcome }}
+      pages: ${{ steps.pages.outcome }}
     env:
       ENV: staging
       BASE_URL: ${{ vars.STAGING_BASE_URL }}
@@ -46,9 +47,18 @@ jobs:
       - name: Install Playwright browsers
         run: npx playwright install --with-deps
 
+      # Fails when Pages is not enabled. That must not stop the tests, so later steps check its outcome.
       - id: pages
+        continue-on-error: true
         uses: actions/configure-pages@v5
+      - name: Warn that the dashboard will not be published
+        if: ${{ steps.pages.outcome == 'failure' }}
+        run: |
+          message="Dashboard not published: GitHub Pages is unavailable. Enable it in Settings -> Pages -> Source: GitHub Actions. The results are in this run's full-report artifact."
+          echo "::warning::$message"
+          echo "$message" >> "$GITHUB_STEP_SUMMARY"
       - name: Restore previous results for the trend chart
+        if: ${{ steps.pages.outcome == 'success' }}
         run: |
           mkdir -p monocart-report
           curl -fsSL "${{ steps.pages.outputs.base_url }}/index.json" -o monocart-report/index.json \
@@ -71,18 +81,26 @@ jobs:
             playwright-report/
           retention-days: 14
       - name: Publish only the dashboard page and its trend data
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.pages.outcome == 'success' }}
         run: |
           mkdir -p pages
           cp monocart-report/index.html monocart-report/index.json pages/
       - uses: actions/upload-pages-artifact@v3
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.pages.outcome == 'success' }}
         with:
           path: pages
 
+      # Last, so the reports above are always uploaded. The deploy job still runs after this failure.
+      - name: Fail if tests failed
+        if: ${{ steps.tests.outcome == 'failure' }}
+        run: |
+          echo "::error::Some tests failed. See the dashboard or this run's full-report artifact."
+          exit 1
+
   deploy:
     needs: test
-    if: ${{ !cancelled() }}
+    # Publish even when tests failed, so the dashboard always shows the latest results.
+    if: ${{ !cancelled() && needs.test.outputs.pages == 'success' }}
     runs-on: ubuntu-latest
     environment:
       name: github-pages
@@ -90,9 +108,3 @@ jobs:
     steps:
       - id: deployment
         uses: actions/deploy-pages@v4
-      # Publish first, then fail the run if tests failed, so the dashboard always shows the latest results.
-      - name: Fail if tests failed
-        if: ${{ needs.test.outputs.tests == 'failure' }}
-        run: |
-          echo "::error::Some tests failed. See ${{ steps.deployment.outputs.page_url }}"
-          exit 1
