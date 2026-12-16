@@ -2,9 +2,11 @@ name: Test Report Dashboard
 
 # Runs the full suite on main and publishes the results to GitHub Pages:
 #   https://<owner>.github.io/<repo>/  -> dashboard (trends, tags, flaky tests), secrets redacted
-# Traces, videos, screenshots and the Playwright HTML report are NOT published; download them
-# from the run's `full-report` artifact.
+# Traces, videos, screenshots and the Playwright HTML report record typed passwords, so this workflow
+# neither publishes nor uploads them. The same redacted dashboard is also the run's `dashboard` artifact.
 # One-time setup: Settings -> Pages -> Build and deployment -> Source: "GitHub Actions".
+# Until that is done the tests still run and decide the result; only publishing is skipped.
+# Any other publishing problem fails the run, after the tests have finished.
 on:
   push:
     branches: [main]
@@ -27,7 +29,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     outputs:
-      tests: ${{ steps.tests.outcome }}
+      # Set only when there is something to deploy. A re-run of just the deploy job reuses this name.
+      pages-artifact: ${{ steps.upload.outcome == 'success' && steps.collect.outputs.pages-artifact || '' }}
     env:
       ENV: staging
       BASE_URL: ${{ vars.STAGING_BASE_URL }}
@@ -46,43 +49,124 @@ jobs:
       - name: Install Playwright browsers
         run: npx playwright install --with-deps
 
-      - id: pages
-        uses: actions/configure-pages@v5
-      - name: Restore previous results for the trend chart
+      # Only a 404 means "Pages is not enabled". Other errors must not look like that, or a broken
+      # publish would go unnoticed, so they are reported in the last step.
+      - name: Check whether GitHub Pages is enabled
+        id: pages
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          mkdir -p monocart-report
-          curl -fsSL "${{ steps.pages.outputs.base_url }}/index.json" -o monocart-report/index.json \
-            || echo "No published report yet; the trend starts with this run."
+          status=$(curl -sS --retry 3 --max-time 30 -o "$RUNNER_TEMP/pages.json" -w '%{http_code}' \
+            -H "Authorization: Bearer $GH_TOKEN" "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/pages") || status="$status, incomplete"
+          url=""
+          if [ "$status" = 200 ]; then
+            url=$(node -p 'JSON.parse(fs.readFileSync(process.argv[1], "utf8")).html_url.replace(/\/+$/, "")' "$RUNNER_TEMP/pages.json") || status="200, unreadable reply"
+          fi
+          case "$status" in
+            200)
+              echo "state=enabled" >> "$GITHUB_OUTPUT"
+              echo "url=$url" >> "$GITHUB_OUTPUT"
+              ;;
+            404)
+              message="Dashboard not published: GitHub Pages is not enabled. Enable it in Settings -> Pages -> Source: GitHub Actions. The results are in this run's dashboard artifact."
+              echo "::warning::$message"
+              echo "$message" >> "$GITHUB_STEP_SUMMARY"
+              echo "state=disabled" >> "$GITHUB_OUTPUT"
+              ;;
+            *)
+              echo "::warning::Could not check GitHub Pages (HTTP $status). The tests still run; this run will fail at the end."
+              echo "state=error" >> "$GITHUB_OUTPUT"
+              ;;
+          esac
+
+      # The published index.json is the only copy of the history. Start a new one only if none exists (404).
+      - name: Restore previous results for the trend chart
+        id: trend
+        if: ${{ steps.pages.outputs.state == 'enabled' }}
+        env:
+          PAGES_URL: ${{ steps.pages.outputs.url }}
+        run: |
+          file="$RUNNER_TEMP/previous.json"
+          status=$(curl -sSL --retry 3 --max-time 60 -o "$file" -w '%{http_code}' "$PAGES_URL/index.json") || status="$status, incomplete"
+          if [ "$status" = 200 ] && node -e 'JSON.parse(fs.readFileSync(process.argv[1], "utf8"))' "$file"; then
+            mkdir -p monocart-report
+            mv "$file" monocart-report/index.json
+            echo "state=ok" >> "$GITHUB_OUTPUT"
+          elif [ "$status" = 404 ]; then
+            echo "No published report yet; the trend starts with this run."
+            echo "state=ok" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::Could not restore the trend history (HTTP $status). Not publishing, so the existing history is kept."
+            echo "state=error" >> "$GITHUB_OUTPUT"
+          fi
 
       - name: Run all tests
         id: tests
         continue-on-error: true
         run: npx playwright test
 
-      # Traces, videos and the Playwright HTML report record typed values (including passwords)
-      # and page content, so they stay in this run's artifacts and are never published.
-      - name: Keep the full reports (traces, videos) as a run artifact
-        if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@v4
-        with:
-          name: full-report
-          path: |
-            monocart-report/
-            playwright-report/
-          retention-days: 14
-      - name: Publish only the dashboard page and its trend data
-        if: ${{ !cancelled() }}
+      # Fails if Playwright stopped before writing a report, so an empty site is never published.
+      - name: Collect the redacted dashboard
+        id: collect
+        if: ${{ !cancelled() && steps.tests.outcome != 'skipped' }}
         run: |
+          if [ ! -f monocart-report/index.html ]; then
+            echo "::error::The test run did not produce a dashboard. See the \"Run all tests\" log."
+            exit 1
+          fi
           mkdir -p pages
           cp monocart-report/index.html monocart-report/index.json pages/
-      - uses: actions/upload-pages-artifact@v3
-        if: ${{ !cancelled() }}
+          # Unique per attempt: deploy-pages rejects a run with two artifacts of the same name.
+          echo "pages-artifact=github-pages-$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
+      - name: Keep the dashboard as a run artifact
+        if: ${{ !cancelled() && steps.collect.outcome == 'success' }}
+        uses: actions/upload-artifact@v4
         with:
+          name: dashboard
+          path: pages/
+          retention-days: 14
+          overwrite: true
+      - name: Upload the dashboard for GitHub Pages
+        id: upload
+        if: ${{ !cancelled() && steps.collect.outcome == 'success' && steps.trend.outputs.state == 'ok' }}
+        uses: actions/upload-pages-artifact@v3
+        with:
+          name: ${{ steps.collect.outputs.pages-artifact }}
           path: pages
+
+      # Last, so the dashboard is always uploaded. The deploy job still runs after this failure.
+      - name: Fail if tests or publishing failed
+        if: ${{ !cancelled() && steps.tests.outcome != 'skipped' }}
+        env:
+          TESTS: ${{ steps.tests.outcome }}
+          PAGES: ${{ steps.pages.outputs.state }}
+          TREND: ${{ steps.trend.outputs.state }}
+          COLLECT: ${{ steps.collect.outcome }}
+          UPLOAD: ${{ steps.upload.outcome }}
+          PAGES_URL: ${{ steps.pages.outputs.url }}
+        run: |
+          failed=0
+          if [ "$TESTS" = failure ]; then
+            where="the Run all tests log"
+            if [ "$COLLECT" = success ]; then where="this run's dashboard artifact"; fi
+            if [ "$UPLOAD" = success ]; then where="$PAGES_URL (after the deploy job) or $where"; fi
+            echo "::error::Some tests failed. See $where."
+            failed=1
+          fi
+          if [ "$PAGES" = error ]; then
+            echo "::error::Dashboard not published: could not check GitHub Pages."
+            failed=1
+          fi
+          if [ "$TREND" = error ]; then
+            echo "::error::Dashboard not published: could not restore the trend history."
+            failed=1
+          fi
+          exit $failed
 
   deploy:
     needs: test
-    if: ${{ !cancelled() }}
+    # Publish even when tests failed, so the dashboard always shows the latest results.
+    if: ${{ !cancelled() && needs.test.outputs.pages-artifact != '' }}
     runs-on: ubuntu-latest
     environment:
       name: github-pages
@@ -90,9 +174,5 @@ jobs:
     steps:
       - id: deployment
         uses: actions/deploy-pages@v4
-      # Publish first, then fail the run if tests failed, so the dashboard always shows the latest results.
-      - name: Fail if tests failed
-        if: ${{ needs.test.outputs.tests == 'failure' }}
-        run: |
-          echo "::error::Some tests failed. See ${{ steps.deployment.outputs.page_url }}"
-          exit 1
+        with:
+          artifact_name: ${{ needs.test.outputs.pages-artifact }}
