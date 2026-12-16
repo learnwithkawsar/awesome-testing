@@ -178,12 +178,12 @@ To always record traces (e.g. for a demo), add `--trace on` to the command.
 
 `https://<owner>.github.io/<repo>/`: the dashboard, with the trend kept across runs.
 
-It publishes even when tests fail, then marks the run as failed. One-time setup by a repo admin: **Settings → Pages → Build and deployment → Source: GitHub Actions**. Until then the tests still run and decide the result, but publishing is skipped with a warning; get the dashboard from the run's `full-report` artifact.
+It publishes even when tests fail, then marks the run as failed. One-time setup by a repo admin: **Settings → Pages → Build and deployment → Source: GitHub Actions**. Until then the tests still run and decide the result, but publishing is skipped with a warning; get the dashboard from the run's `dashboard` artifact. Any other publishing problem fails the run after the tests finish.
 
 What is and isn't published:
 
 - Only the dashboard page and its trend data go to Pages. `ADMIN_PASSWORD` is replaced with `***` in them (steps like `Fill "<password>"` otherwise record it).
-- Traces, videos, screenshots and the Playwright HTML report are **not** published: they record typed values and page content. Get them from the run's `full-report` artifact. Links to attachments in the published dashboard will not open.
+- Traces, videos, screenshots and the Playwright HTML report are neither published nor uploaded by this workflow: they record typed values and page content. To debug a failure, reproduce it locally or use the reports from the PR Tests run. Links to attachments in the published dashboard will not open.
 - If you add another secret (token, API key), add it to the `createRedactingVisitor([...])` list in `playwright.config.ts`.
 
 **PR runs.** Each browser job uploads `dashboard-<browser>` and `playwright-report-<browser>` artifacts. Download from **Actions → the workflow run → Artifacts**, unzip, and run:
