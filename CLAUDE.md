@@ -92,7 +92,7 @@ Always run `npm run typecheck && npm run lint` and the affected specs (`--projec
 - Missing/invalid values fail fast with a readable error before any test runs.
 - `config/.env.*` files are git-ignored except `.env.example`; add new variables to **all** of: the zod schema, `src/types/env.d.ts`, `config/.env.example`, and the CI workflows.
 - Any new **secret** (password, token, key) must also go in the `createRedactingVisitor([...])` list in `playwright.config.ts`, so the published dashboard shows `***`.
-- Never publish traces, videos, screenshots or the Playwright HTML report (e.g. to GitHub Pages): they record typed values. Only the redacted dashboard `index.html`/`index.json` is published.
+- Never publish traces, videos, screenshots or the Playwright HTML report (GitHub Pages or CI artifacts) when real credentials are in use: they record typed values. Only the redacted dashboard `index.html`/`index.json` is always safe to upload; keep the `env.ADMIN_PASSWORD == ''` condition on report uploads, and extend it for any new secret.
 
 ## File map
 

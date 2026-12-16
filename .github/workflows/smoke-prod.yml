@@ -29,8 +29,21 @@ jobs:
         run: npx playwright install --with-deps chromium
       - name: Run @smoke tests against prod
         run: npx playwright test --grep @smoke --project=chromium
-      - uses: actions/upload-artifact@v4
+      - name: Upload the redacted dashboard
+        uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
+        with:
+          name: smoke-prod-dashboard
+          # Only these two files: monocart-report/attachments/ holds traces, which record typed passwords.
+          path: |
+            monocart-report/index.html
+            monocart-report/index.json
+          retention-days: 14
+      # This report and its traces record typed passwords, and artifacts are not masked like logs.
+      # So upload it only while no password secret is set, i.e. the tests use the public demo login.
+      - name: Upload the Playwright HTML report (demo login only)
+        uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() && env.ADMIN_PASSWORD == '' }}
         with:
           name: smoke-prod-report
           path: playwright-report/
