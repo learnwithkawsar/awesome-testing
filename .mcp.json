@@ -3,6 +3,33 @@
     "playwright": {
       "command": "npx",
       "args": ["@playwright/mcp@latest"]
+    },
+    "playwright-admin": {
+      "command": "npx",
+      "args": [
+        "@playwright/mcp@latest",
+        "--isolated",
+        "--storage-state",
+        "playwright/.auth/staging/admin.json"
+      ]
+    },
+    "playwright-manager": {
+      "command": "npx",
+      "args": [
+        "@playwright/mcp@latest",
+        "--isolated",
+        "--storage-state",
+        "playwright/.auth/staging/manager.json"
+      ]
+    },
+    "playwright-viewer": {
+      "command": "npx",
+      "args": [
+        "@playwright/mcp@latest",
+        "--isolated",
+        "--storage-state",
+        "playwright/.auth/staging/viewer.json"
+      ]
     }
   }
 }

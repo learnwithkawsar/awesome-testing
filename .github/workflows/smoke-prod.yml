@@ -16,6 +16,10 @@ jobs:
       API_URL: ${{ vars.PROD_API_URL }}
       ADMIN_USERNAME: ${{ secrets.PROD_ADMIN_USERNAME }}
       ADMIN_PASSWORD: ${{ secrets.PROD_ADMIN_PASSWORD }}
+      MANAGER_USERNAME: ${{ secrets.PROD_MANAGER_USERNAME }}
+      MANAGER_PASSWORD: ${{ secrets.PROD_MANAGER_PASSWORD }}
+      VIEWER_USERNAME: ${{ secrets.PROD_VIEWER_USERNAME }}
+      VIEWER_PASSWORD: ${{ secrets.PROD_VIEWER_PASSWORD }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -41,9 +45,10 @@ jobs:
           retention-days: 14
       # This report and its traces record typed passwords, and artifacts are not masked like logs.
       # So upload it only while no password secret is set, i.e. the tests use the public demo login.
+      # Add every new role's password to this condition.
       - name: Upload the Playwright HTML report (demo login only)
         uses: actions/upload-artifact@v4
-        if: ${{ !cancelled() && env.ADMIN_PASSWORD == '' }}
+        if: ${{ !cancelled() && env.ADMIN_PASSWORD == '' && env.MANAGER_PASSWORD == '' && env.VIEWER_PASSWORD == '' }}
         with:
           name: smoke-prod-report
           path: playwright-report/

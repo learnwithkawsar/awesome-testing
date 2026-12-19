@@ -37,6 +37,10 @@ jobs:
       API_URL: ${{ vars.STAGING_API_URL }}
       ADMIN_USERNAME: ${{ secrets.STAGING_ADMIN_USERNAME }}
       ADMIN_PASSWORD: ${{ secrets.STAGING_ADMIN_PASSWORD }}
+      MANAGER_USERNAME: ${{ secrets.STAGING_MANAGER_USERNAME }}
+      MANAGER_PASSWORD: ${{ secrets.STAGING_MANAGER_PASSWORD }}
+      VIEWER_USERNAME: ${{ secrets.STAGING_VIEWER_USERNAME }}
+      VIEWER_PASSWORD: ${{ secrets.STAGING_VIEWER_PASSWORD }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4

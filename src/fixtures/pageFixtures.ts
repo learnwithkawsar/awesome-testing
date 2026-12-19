@@ -1,9 +1,16 @@
 import { test as base } from '@playwright/test';
-import { env, type EnvConfig } from '@config/env.config';
+import {
+  env,
+  isRoleConfigured,
+  missingRoleMessage,
+  type EnvConfig,
+  type Role,
+} from '@config/env.config';
 import { DashboardPage } from '@pages/dashboard.page';
 import { HomePage } from '@pages/home.page';
 import { LoginPage } from '@pages/login.page';
 import { ApiHelper } from '@utils/apiHelper';
+import { STORAGE_STATE } from './authState';
 
 /** Everything a spec can request by name. Register every new Page Object here. */
 export type Fixtures = {
@@ -14,7 +21,25 @@ export type Fixtures = {
   apiHelper: ApiHelper;
 };
 
-export const test = base.extend<Fixtures>({
+/** Per-file or per-describe options, set with `test.use({ ... })`. */
+export type Options = {
+  /**
+   * Start logged in as this role, using the session saved by the `setup` project.
+   * Skips the test when the current environment has no user for the role.
+   */
+  role: Role | undefined;
+};
+
+export const test = base.extend<Fixtures & Options>({
+  role: [undefined, { option: true }],
+  storageState: async ({ role, storageState }, use, testInfo) => {
+    if (!role) {
+      await use(storageState);
+      return;
+    }
+    testInfo.skip(!isRoleConfigured(role), missingRoleMessage(role));
+    await use(STORAGE_STATE[role]);
+  },
   // eslint-disable-next-line no-empty-pattern
   env: async ({}, use) => {
     await use(env);
@@ -35,3 +60,4 @@ export const test = base.extend<Fixtures>({
 
 export { expect } from '@playwright/test';
 export { STORAGE_STATE } from './authState';
+export { ROLES, type Role } from '@config/env.config';

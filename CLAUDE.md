@@ -44,8 +44,8 @@ Always run `npm run typecheck && npm run lint` and the affected specs (`--projec
    `@smoke` = fast, critical path, safe to run against prod (read-only, no data mutation).
 9. **Accessibility:** use `await xPage.assertNoA11yViolations()` (axe-core, WCAG 2.1 A/AA, defined on `BasePage`) after the page has rendered; tag such tests `@a11y` plus `@regression`. Never call `AxeBuilder` from specs. `disableRules` only per page, with a comment and ticket link.
 10. Tests must be independent and parallel-safe (`fullyParallel: true`). Use `apiHelper` for setup/teardown instead of UI where possible.
-11. **Don't log in through the UI** except in tests about login itself. Reuse the saved session with `test.use({ storageState: STORAGE_STATE.admin })` (produced by the `setup` project in `tests/setup/auth.setup.ts`). New roles go in `src/fixtures/authState.ts` plus a matching setup test.
-12. **Test data comes from builders** in `src/data/` (`Users.admin()`, `aUser().withWrongPassword().build()`, `uniqueId('x')`), not literals in specs. Anything a test creates must use `uniqueId()` so parallel runs don't collide.
+11. **Don't log in through the UI** except in tests about login itself. Start logged in with `test.use({ role: 'admin' })` (or `'manager'`, `'viewer'`), which reuses the session the `setup` project saved to `playwright/.auth/<env>/<role>.json` and skips the test when the environment has no user for that role. Never `test.skip` a role by hand. New roles go in `ROLES`/`ROLE_VARIABLES`/the schema in `config/env.config.ts`, plus `env.d.ts`, `.env.example`, the CI workflows and `.mcp.json`; setup, session paths and redaction follow automatically.
+12. **Test data comes from builders** in `src/data/` (`Users.admin()`, `Users.forRole('manager')`, `aUser().withWrongPassword().build()`, `uniqueId('x')`), not literals in specs. Anything a test creates must use `uniqueId()` so parallel runs don't collide.
 
 ## Project skills
 
@@ -91,8 +91,10 @@ Always run `npm run typecheck && npm run lint` and the affected specs (`--projec
 - Non-empty real environment variables (e.g. CI secrets) override values from the file.
 - Missing/invalid values fail fast with a readable error before any test runs.
 - `config/.env.*` files are git-ignored except `.env.example`; add new variables to **all** of: the zod schema, `src/types/env.d.ts`, `config/.env.example`, and the CI workflows.
-- Any new **secret** (password, token, key) must also go in the `createRedactingVisitor([...])` list in `playwright.config.ts`, so the published dashboard shows `***`.
-- Never publish traces, videos, screenshots or the Playwright HTML report (GitHub Pages or CI artifacts) when real credentials are in use: they record typed values. Only the redacted dashboard `index.html`/`index.json` is always safe to upload; keep the `env.ADMIN_PASSWORD == ''` condition on report uploads, and extend it for any new secret.
+- Role passwords are redacted automatically. Any other new **secret** (token, key) must go in the `createRedactingVisitor([...])` list in `playwright.config.ts`, so the published dashboard shows `***`.
+- Prod uses read-only test accounts and runs only `@smoke` (`ENV=prod` applies `grep: /@smoke/`).
+- Don't read or print `config/.env.*` files (other than `.env.example`): they hold real credentials. To check which roles an environment has, run the `setup` project and look at which `authenticate as <role>` tests ran.
+- Never publish traces, videos, screenshots or the Playwright HTML report (GitHub Pages or CI artifacts) when real credentials are in use: they record typed values. Only the redacted dashboard `index.html`/`index.json` is always safe to upload; keep the `env.ADMIN_PASSWORD == '' && env.MANAGER_PASSWORD == '' && env.VIEWER_PASSWORD == ''` condition on report uploads, and extend it for any new secret.
 
 ## File map
 
@@ -100,9 +102,9 @@ Always run `npm run typecheck && npm run lint` and the affected specs (`--projec
 config/env.config.ts        zod schema + env loader (exports `env`)
 src/pages/*.page.ts         Page Objects (extend BasePage)
 src/fixtures/pageFixtures.ts  test = base.extend<Fixtures>(...); re-exports STORAGE_STATE
-src/fixtures/authState.ts   STORAGE_STATE paths (playwright/.auth/*.json, git-ignored)
+src/fixtures/authState.ts   STORAGE_STATE paths per role (playwright/.auth/<env>/<role>.json, git-ignored)
 src/data/*.ts               test data builders (aUser, Users, uniqueId) — import from '@data/index'
-tests/setup/auth.setup.ts   `setup` project: logs in once, saves storageState
+tests/setup/auth.setup.ts   `setup` project: logs in once per configured role, saves storageState
 src/utils/accessibility.ts  axe-core scan + violation formatting (used by BasePage.assertNoA11yViolations)
 src/utils/apiHelper.ts      API helper for hybrid tests (fixture: apiHelper)
 src/utils/logger.ts         createLogger(scope); DEBUG_LOGS=true enables debug
