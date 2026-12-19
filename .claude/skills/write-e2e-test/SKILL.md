@@ -37,7 +37,7 @@ Check what exists, so you extend instead of duplicate:
 - `src/pages/*.page.ts`: is there already a page object for this page? Add locators and methods to it.
 - `src/fixtures/pageFixtures.ts`: which fixtures exist (`env`, `apiHelper`, page fixtures).
 - `src/data/` (if present): data builders such as `Users.admin()`, `aUser().withWrongPassword().build()`, `uniqueId('x')`. Use them instead of literals.
-- `src/fixtures/authState.ts` (if present): `STORAGE_STATE` saved sessions. Tests that need a logged-in user (and aren't about login itself) start with `test.use({ storageState: STORAGE_STATE.admin })` instead of logging in through the UI.
+- `src/fixtures/authState.ts` (if present): `STORAGE_STATE` saved sessions, one per role. Tests that need a logged-in user (and aren't about login itself) start with `test.use({ role: 'admin' })` (or `'manager'`, `'viewer'`) instead of logging in through the UI; the fixture skips them when the environment has no user for that role. To browse as a role while exploring, use the `playwright-<role>` MCP server.
 - `BasePage` helpers: `assertHeadingVisible`, `heading()`, `button()`, `link()`, and `assertNoA11yViolations()` if present.
 
 ## 4. Page object

@@ -1,4 +1,4 @@
-import { env } from '@config/env.config';
+import { credentialsFor, env, missingRoleMessage, type Role } from '@config/env.config';
 import { uniqueId } from './unique';
 
 export type UserCredentials = {
@@ -45,9 +45,19 @@ export class UserBuilder {
 
 export const aUser = (): UserBuilder => new UserBuilder();
 
+/** The configured user for a role. Throws if this environment has none (see `isRoleConfigured`). */
+function forRole(role: Role): UserCredentials {
+  const credentials = credentialsFor(role);
+  if (!credentials) throw new Error(missingRoleMessage(role));
+  return { ...credentials };
+}
+
 /** Ready-made users for the common cases. */
 export const Users = {
-  admin: (): UserCredentials => aUser().build(),
+  forRole,
+  admin: (): UserCredentials => forRole('admin'),
+  manager: (): UserCredentials => forRole('manager'),
+  viewer: (): UserCredentials => forRole('viewer'),
   unknown: (): UserCredentials => aUser().withUnknownUsername().build(),
   withWrongPassword: (): UserCredentials => aUser().withWrongPassword().build(),
 } as const;

@@ -6,6 +6,10 @@ declare global {
       API_URL?: string;
       ADMIN_USERNAME?: string;
       ADMIN_PASSWORD?: string;
+      MANAGER_USERNAME?: string;
+      MANAGER_PASSWORD?: string;
+      VIEWER_USERNAME?: string;
+      VIEWER_PASSWORD?: string;
       CI?: string;
       DEBUG_LOGS?: string;
       SLOW_MO?: string;

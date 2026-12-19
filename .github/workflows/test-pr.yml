@@ -40,6 +40,10 @@ jobs:
       API_URL: ${{ vars.STAGING_API_URL }}
       ADMIN_USERNAME: ${{ secrets.STAGING_ADMIN_USERNAME }}
       ADMIN_PASSWORD: ${{ secrets.STAGING_ADMIN_PASSWORD }}
+      MANAGER_USERNAME: ${{ secrets.STAGING_MANAGER_USERNAME }}
+      MANAGER_PASSWORD: ${{ secrets.STAGING_MANAGER_PASSWORD }}
+      VIEWER_USERNAME: ${{ secrets.STAGING_VIEWER_USERNAME }}
+      VIEWER_PASSWORD: ${{ secrets.STAGING_VIEWER_PASSWORD }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -53,15 +57,23 @@ jobs:
         run: npx playwright install --with-deps
       - name: Run tests (headless)
         run: npx playwright test --project="${{ matrix.project }}"
-      - uses: actions/upload-artifact@v4
-        if: ${{ !cancelled() }}
-        with:
-          name: playwright-report-${{ matrix.project }}
-          path: playwright-report/
-          retention-days: 14
-      - uses: actions/upload-artifact@v4
+      - name: Upload the redacted dashboard
+        uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
         with:
           name: dashboard-${{ matrix.project }}
-          path: monocart-report/
+          # Only these two files: monocart-report/attachments/ holds traces, which record typed passwords.
+          path: |
+            monocart-report/index.html
+            monocart-report/index.json
+          retention-days: 14
+      # This report and its traces record typed passwords, and artifacts are not masked like logs.
+      # So upload it only while no password secret is set, i.e. the tests use the public demo login.
+      # Add every new role's password to this condition.
+      - name: Upload the Playwright HTML report (demo login only)
+        uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() && env.ADMIN_PASSWORD == '' && env.MANAGER_PASSWORD == '' && env.VIEWER_PASSWORD == '' }}
+        with:
+          name: playwright-report-${{ matrix.project }}
+          path: playwright-report/
           retention-days: 14

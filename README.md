@@ -178,15 +178,15 @@ To always record traces (e.g. for a demo), add `--trace on` to the command.
 
 `https://<owner>.github.io/<repo>/`: the dashboard, with the trend kept across runs.
 
-It publishes even when tests fail, then marks the run as failed. One-time setup by a repo admin: **Settings → Pages → Build and deployment → Source: GitHub Actions**. Until then the workflow fails.
+It publishes even when tests fail, then marks the run as failed. One-time setup by a repo admin: **Settings → Pages → Build and deployment → Source: GitHub Actions**. Until then the tests still run and decide the result, but publishing is skipped with a warning; get the dashboard from the run's `dashboard` artifact. Any other publishing problem fails the run after the tests finish.
 
 What is and isn't published:
 
-- Only the dashboard page and its trend data go to Pages. `ADMIN_PASSWORD` is replaced with `***` in them (steps like `Fill "<password>"` otherwise record it).
-- Traces, videos, screenshots and the Playwright HTML report are **not** published: they record typed values and page content. Get them from the run's `full-report` artifact. Links to attachments in the published dashboard will not open.
-- If you add another secret (token, API key), add it to the `createRedactingVisitor([...])` list in `playwright.config.ts`.
+- Only the dashboard page and its trend data go to Pages. Every role's password is replaced with `***` in them (steps like `Fill "<password>"` otherwise record it).
+- Traces, videos, screenshots and the Playwright HTML report are neither published nor uploaded by this workflow: they record typed values and page content. To debug a failure, reproduce it locally, or use the Playwright HTML report of a PR run if it has one (see below). Links to attachments in the published dashboard will not open.
+- Role passwords are redacted automatically. If you add another secret (token, API key), add it to the `createRedactingVisitor([...])` list in `playwright.config.ts`.
 
-**PR runs.** Each browser job uploads `dashboard-<browser>` and `playwright-report-<browser>` artifacts. Download from **Actions → the workflow run → Artifacts**, unzip, and run:
+**PR and production smoke runs.** Each PR browser job uploads a `dashboard-<browser>` artifact, and the smoke run uploads `smoke-prod-dashboard`. While no password secret is set (the tests use the demo login), they also upload the Playwright HTML report as `playwright-report-<browser>` / `smoke-prod-report`. Download from **Actions → the workflow run → Artifacts**, unzip, and run:
 
 ```bash
 npx playwright show-report path/to/unzipped-folder
@@ -194,7 +194,7 @@ npx playwright show-report path/to/unzipped-folder
 
 For a dashboard artifact: `npx monocart show-report path/to/unzipped-folder/index.html`.
 
-Artifacts can be downloaded by anyone with read access to the repo, which for a public repo means any signed-in GitHub user. Traces and the Playwright HTML report in them contain typed passwords, so keep the repo private (or use test-only accounts) once real staging credentials are in CI secrets.
+Artifacts can be downloaded by anyone with read access to the repo, which for a public repo means any signed-in GitHub user. Traces and the Playwright HTML report contain typed passwords, so CI stops uploading them as soon as any role's password secret is set (`STAGING_*_PASSWORD` for PR runs, `PROD_*_PASSWORD` for smoke runs). The dashboard is always uploaded, with the password shown as `***`; it still contains usernames, page text and URLs.
 
 ---
 
@@ -255,19 +255,23 @@ Automated scans catch only part of accessibility problems. They don't replace ke
 
 ### Starting tests already logged in
 
-The `setup` project ([tests/setup/auth.setup.ts](tests/setup/auth.setup.ts)) logs in once per run and saves the session to `playwright/.auth/admin.json` (git-ignored). Every browser project depends on it, so it runs automatically, even with `--grep` or `--project`.
+Each environment has one test user per role: `admin` (required), `manager` and `viewer` (optional). Set them in `config/.env.<env>` as `<ROLE>_USERNAME` and `<ROLE>_PASSWORD`.
 
-Tests start **logged out** by default. To reuse the saved session in a spec, add one line at the top of the file:
+The `setup` project ([tests/setup/auth.setup.ts](tests/setup/auth.setup.ts)) logs in once per run for every role that has a user, and saves each session to `playwright/.auth/<env>/<role>.json` (git-ignored). Every browser project depends on it, so it runs automatically, even with `--grep` or `--project`.
+
+Tests start **logged out** by default. To start a spec logged in, pick a role at the top of the file (or inside a `describe`):
 
 ```ts
-import { test, STORAGE_STATE } from '@fixtures/pageFixtures';
+import { test } from '@fixtures/pageFixtures';
 
-test.use({ storageState: STORAGE_STATE.admin });
+test.use({ role: 'manager' });
 ```
 
-Only login/logout tests should go through the login form. Everything else that needs a user should use the saved session. See [tests/secure/secureArea.spec.ts](tests/secure/secureArea.spec.ts).
+If the current environment has no user for that role, its tests are **skipped** with the reason (for example `No manager user for ENV=staging: set MANAGER_USERNAME and MANAGER_PASSWORD ...`). Setting only one of the two values fails the run at startup. The demo app has only an admin login, so `manager` and `viewer` are empty in `.env.example`.
 
-To add another role, add a path to `STORAGE_STATE` in `src/fixtures/authState.ts` and a matching test in `auth.setup.ts`.
+Only login/logout tests should go through the login form, with users from `Users.forRole('manager')` / `Users.admin()`. Everything else that needs a user should use a saved session. See [tests/secure/secureArea.spec.ts](tests/secure/secureArea.spec.ts).
+
+To add a role: add it to `ROLES`, `ROLE_VARIABLES` and the schema in [config/env.config.ts](config/env.config.ts), then to `src/types/env.d.ts`, `config/.env.example`, the CI workflows (secrets, and the report-upload condition in `test-pr.yml` and `smoke-prod.yml`) and `.mcp.json`. Its setup test, saved session and password redaction follow automatically.
 
 ### Test data builders
 
@@ -335,6 +339,8 @@ CI runs the same checks and fails on any lint warning.
 
 > Open the staging app's /settings page with the Playwright MCP, read its accessibility tree, and create a SettingsPage object, fixture and @regression spec following CLAUDE.md.
 
+**Browsing already logged in.** `.mcp.json` also has `playwright-admin`, `playwright-manager` and `playwright-viewer`: each starts its own isolated browser with that role's saved **staging** session, so the agent never types a password. Run the tests once first (`npm run test:staging`, or just `npx playwright test --project=setup`) so the session files exist, then ask for example "Use playwright-manager to open /secure". For another environment, change the path in `.mcp.json` locally. A role with no user has no session file, so its server can't open pages.
+
 [CLAUDE.md](CLAUDE.md) contains the rules agents follow in this repo.
 
 #### Watch Claude work in your own Chrome (Claude in Chrome)
@@ -382,20 +388,23 @@ The usual flow is: design → you review and edit the table → automate. Test t
 
 ## 5. Environments
 
-| Variable         | Required       | Description                                                 |
-| ---------------- | -------------- | ----------------------------------------------------------- |
-| `ENV`            | set by scripts | `local` \| `dev` \| `staging` \| `prod` (default `staging`) |
-| `BASE_URL`       | yes            | App URL, used as Playwright `baseURL`                       |
-| `API_URL`        | no             | API base URL for `apiHelper` (falls back to `BASE_URL`)     |
-| `ADMIN_USERNAME` | yes            | Login user                                                  |
-| `ADMIN_PASSWORD` | yes            | Login password                                              |
-| `SLOW_MO`        | no             | Milliseconds to pause between actions (e.g. `500`)          |
-| `DEBUG_LOGS`     | no             | `true` prints debug-level framework logs                    |
+| Variable                               | Required             | Description                                                 |
+| -------------------------------------- | -------------------- | ----------------------------------------------------------- |
+| `ENV`                                  | set by scripts       | `local` \| `dev` \| `staging` \| `prod` (default `staging`) |
+| `BASE_URL`                             | yes                  | App URL, used as Playwright `baseURL`                       |
+| `API_URL`                              | no                   | API base URL for `apiHelper` (falls back to `BASE_URL`)     |
+| `ADMIN_USERNAME`                       | yes                  | Admin login user                                            |
+| `ADMIN_PASSWORD`                       | yes                  | Admin login password                                        |
+| `MANAGER_USERNAME`, `MANAGER_PASSWORD` | no (both or neither) | Manager login; without it, manager tests are skipped        |
+| `VIEWER_USERNAME`, `VIEWER_PASSWORD`   | no (both or neither) | Viewer login; without it, viewer tests are skipped          |
+| `SLOW_MO`                              | no                   | Milliseconds to pause between actions (e.g. `500`)          |
+| `DEBUG_LOGS`                           | no                   | `true` prints debug-level framework logs                    |
 
 - The `ENV` value picks the file `config/.env.<ENV>`.
 - Real environment variables (e.g. CI secrets) override the file when they are non-empty.
 - If a required value is missing or invalid, the run stops immediately with a clear error listing what is wrong.
 - `config/.env.*` files are git-ignored except `.env.example`. Never commit real credentials.
+- Prod uses read-only test accounts only, and runs only `@smoke` tests: with `ENV=prod` the config only selects `@smoke` tests, and a `--grep` on the command line narrows that further.
 
 ---
 
@@ -410,6 +419,7 @@ To target your real app, set these in **Settings → Secrets and variables → A
 
 - Variables: `STAGING_BASE_URL`, `STAGING_API_URL`, `PROD_BASE_URL`, `PROD_API_URL`
 - Secrets: `STAGING_ADMIN_USERNAME`, `STAGING_ADMIN_PASSWORD`, `PROD_ADMIN_USERNAME`, `PROD_ADMIN_PASSWORD`
+- Optional role secrets: `STAGING_MANAGER_USERNAME`, `STAGING_MANAGER_PASSWORD`, `STAGING_VIEWER_USERNAME`, `STAGING_VIEWER_PASSWORD`, and the same with `PROD_`
 
 In CI, failed tests are retried up to 2 times; a test that passes on retry is marked **flaky** in the report.
 
