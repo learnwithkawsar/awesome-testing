@@ -40,6 +40,10 @@ jobs:
       API_URL: ${{ vars.STAGING_API_URL }}
       ADMIN_USERNAME: ${{ secrets.STAGING_ADMIN_USERNAME }}
       ADMIN_PASSWORD: ${{ secrets.STAGING_ADMIN_PASSWORD }}
+      MANAGER_USERNAME: ${{ secrets.STAGING_MANAGER_USERNAME }}
+      MANAGER_PASSWORD: ${{ secrets.STAGING_MANAGER_PASSWORD }}
+      VIEWER_USERNAME: ${{ secrets.STAGING_VIEWER_USERNAME }}
+      VIEWER_PASSWORD: ${{ secrets.STAGING_VIEWER_PASSWORD }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -65,9 +69,10 @@ jobs:
           retention-days: 14
       # This report and its traces record typed passwords, and artifacts are not masked like logs.
       # So upload it only while no password secret is set, i.e. the tests use the public demo login.
+      # Add every new role's password to this condition.
       - name: Upload the Playwright HTML report (demo login only)
         uses: actions/upload-artifact@v4
-        if: ${{ !cancelled() && env.ADMIN_PASSWORD == '' }}
+        if: ${{ !cancelled() && env.ADMIN_PASSWORD == '' && env.MANAGER_PASSWORD == '' && env.VIEWER_PASSWORD == '' }}
         with:
           name: playwright-report-${{ matrix.project }}
           path: playwright-report/
